@@ -1,12 +1,17 @@
-import { Calendar, ImagePlus, Trash2 } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { Calendar, ImagePlus, Lightbulb, Trash2 } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Page } from '../components/Layout'
-import { Button, Field, inputClass, Notice, Stars } from '../components/ui'
+import { Button, Field, inputClass, Notice, Sheet, Stars } from '../components/ui'
+import { PROMPTS } from '../data/prompts'
+import { clearDraft, isEmptyDraft, loadDraft, saveDraft, type Draft } from '../lib/draft'
 import { isValidISODate, todayISO } from '../lib/dates'
 import { getEntry, getEntryImageUrl, LIMITS, prepareImage, saveEntry } from '../lib/entries'
 import { MOODS, type MoodId } from '../lib/moods'
 import { useApp } from '../state/AppContext'
+
+/** The parts of an entry that count as "changed". */
+const words = (d: Draft) => JSON.stringify([d.date, d.mood, d.stars, d.oneWord, d.journal])
 
 export function JournalForm() {
   const { id } = useParams()
@@ -24,20 +29,67 @@ export function JournalForm() {
   const [preview, setPreview] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [restored, setRestored] = useState(false)
+  const [leaving, setLeaving] = useState(false)
+  const [prompt, setPrompt] = useState('')
+  const draftId = id ?? null
+  const draft: Draft = { id: draftId, date, mood, stars, oneWord, journal }
+  const latest = useRef(draft)
+  useLayoutEffect(() => {
+    latest.current = draft
+  })
+  /** How the form started out. Null until it's loaded; "done" once saved or thrown away. */
+  const start = useRef<string | null>(null)
+  const changed = () => start.current !== null && start.current !== 'done' && start.current !== words(latest.current)
+
+  const use = (d: Draft) => {
+    setJournal(d.journal)
+    setOneWord(d.oneWord)
+    setDate(d.date)
+    setMood(d.mood)
+    setStars(d.stars)
+    setRestored(true)
+  }
+  // Keep what's being written: shortly after each pause, when Unity goes to the background, and on leaving.
+  useEffect(() => {
+    if (!changed()) return
+    const t = setTimeout(() => {
+      if (changed()) void saveDraft(latest.current).catch(() => undefined)
+    }, 700)
+    return () => clearTimeout(t)
+  }, [journal, oneWord, date, mood, stars])
+  useEffect(() => {
+    const keep = () => {
+      if (changed()) void saveDraft(latest.current).catch(() => undefined)
+    }
+    document.addEventListener('visibilitychange', keep)
+    return () => {
+      document.removeEventListener('visibilitychange', keep)
+      keep()
+    }
+  }, [])
+  useEffect(() => {
+    if (id) return
+    start.current = words(latest.current)
+    void loadDraft(null).then((d) => d && !isEmptyDraft(d) && isEmptyDraft(latest.current) && use(d))
+  }, [id])
 
   useEffect(() => {
     if (!id) return
     let url: string | null = null
     ;(async () => {
       const e = await getEntry(id)
-      if (!e) return navigate('/entries', { replace: true })
+      if (!e || e.unreadable) return navigate('/entries', { replace: true })
       setJournal(e.journal)
       setOneWord(e.oneWord)
       setDate(e.date)
       setMood(e.mood)
       setStars(e.stars)
+      start.current = words({ id, date: e.date, mood: e.mood, stars: e.stars, oneWord: e.oneWord, journal: e.journal })
+      const d = await loadDraft(id)
+      if (d) use(d)
       if (e.hasImage) {
-        url = await getEntryImageUrl(e.id)
+        url = await getEntryImageUrl(e.id).catch(() => null)
         setPreview(url)
       }
     })()
@@ -51,7 +103,13 @@ export function JournalForm() {
   async function onPickImage(file: File | undefined) {
     if (!file) return
     if (!file.type.startsWith('image/')) return setError('Please pick an image file.')
-    const blob = await prepareImage(file)
+    setError('')
+    let blob: Blob
+    try {
+      blob = await prepareImage(file)
+    } catch {
+      return setError('That picture can’t be opened here. Try a JPEG or PNG.')
+    }
     setImage(blob)
     if (preview) URL.revokeObjectURL(preview)
     setPreview(URL.createObjectURL(blob))
@@ -64,6 +122,8 @@ export function JournalForm() {
     setError('')
     try {
       const savedId = await saveEntry({ date, mood, stars, oneWord, journal, image }, id)
+      start.current = 'done'
+      await clearDraft()
       await refreshData()
       requestSync()
       navigate(`/entries/${savedId}`, { replace: true })
@@ -75,9 +135,44 @@ export function JournalForm() {
 
   return (
     <Page title={id ? 'Edit your entry' : 'Add to your journal'} subtitle={id ? undefined : 'Only you can read this. It’s locked on your device.'} back>
+      {restored && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 rounded-2xl bg-cream-t px-4 py-2 text-sm text-ink" role="status">
+          <span>We kept what you were writing.</span>
+          <button
+            type="button"
+            className="min-h-11 font-semibold text-accent"
+            onClick={async () => {
+              await clearDraft()
+              setRestored(false)
+              if (start.current) {
+                const [d, m, s, w, j] = JSON.parse(start.current) as [string, MoodId | '', number, string, string]
+                setDate(d)
+                setMood(m)
+                setStars(s)
+                setOneWord(w)
+                setJournal(j)
+              }
+            }}
+          >
+            {id ? 'Go back to the saved one' : 'Start again'}
+          </button>
+        </div>
+      )}
       <form onSubmit={onSubmit} noValidate className="space-y-1">
         <Field label="Scribble pad. Type away here:" htmlFor="journal">
-          <textarea id="journal" value={journal} onChange={(e) => setJournal(e.target.value)} maxLength={LIMITS.journal} rows={7} className={`${inputClass} resize-y`} placeholder="Whatever’s on your mind…" />
+          <textarea id="journal" value={journal} onChange={(e) => setJournal(e.target.value)} maxLength={LIMITS.journal} rows={7} className={`${inputClass} resize-y`} placeholder={prompt || 'Whatever’s on your mind…'} aria-describedby={prompt ? 'prompt' : undefined} />
+          <button
+            type="button"
+            onClick={() => setPrompt((p) => PROMPTS[(PROMPTS.indexOf(p) + 1 + (p ? 0 : Math.floor(Math.random() * PROMPTS.length))) % PROMPTS.length])}
+            className="mt-1 flex min-h-11 items-center gap-1.5 text-sm font-semibold text-accent"
+          >
+            <Lightbulb size={16} aria-hidden /> {prompt ? 'Another idea' : 'Not sure what to write?'}
+          </button>
+          {prompt && (
+            <p id="prompt" className="text-ink" aria-live="polite">
+              {prompt}
+            </p>
+          )}
         </Field>
 
         <Field label="One word to remember today:" hint="Required" htmlFor="oneword">
@@ -139,13 +234,16 @@ export function JournalForm() {
               <ImagePlus size={20} aria-hidden /> Choose an image…
             </label>
           )}
-          <input id="image" type="file" accept="image/*" className="sr-only" onChange={(e) => void onPickImage(e.target.files?.[0])} />
+          <input id="image" type="file" accept="image/*" className="sr-only" onChange={(e) => {
+              void onPickImage(e.target.files?.[0])
+              e.target.value = '' // so the same picture can be picked again after removing it
+            }} />
         </Field>
 
         {error && <Notice tone="error">{error}</Notice>}
 
         <div className="sticky bottom-24 z-10 mt-6 grid grid-cols-2 gap-3 rounded-[24px] bg-[var(--bg)]/90 p-2 backdrop-blur-xl">
-          <Button type="button" variant="secondary" onClick={() => navigate(-1)}>
+          <Button type="button" variant="secondary" onClick={() => (changed() || restored ? setLeaving(true) : navigate(-1))}>
             Cancel
           </Button>
           <Button type="submit" disabled={!canSubmit}>
@@ -154,6 +252,22 @@ export function JournalForm() {
         </div>
         {!canSubmit && !saving && <p className="text-center text-sm text-ink-2">Add one word and pick an emoji to submit.</p>}
       </form>
+      <Sheet open={leaving} onClose={() => setLeaving(false)} title="Finish this later?">
+        <p className="mb-4 text-ink-2">Unity can keep what you’ve written for two weeks, locked on this device. Photos aren’t kept.</p>
+        <div className="grid grid-cols-2 gap-3">
+          <Button
+            variant="secondary"
+            onClick={async () => {
+              start.current = 'done'
+              await clearDraft()
+              navigate(-1)
+            }}
+          >
+            Throw it away
+          </Button>
+          <Button onClick={() => navigate(-1)}>Keep it</Button>
+        </div>
+      </Sheet>
     </Page>
   )
 }

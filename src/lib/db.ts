@@ -94,7 +94,7 @@ export function openDb(): Promise<IDBDatabase> {
 }
 
 /** Opens a transaction, reconnecting once if the cached connection was closed by the browser. */
-async function transaction(names: StoreName, mode: IDBTransactionMode): Promise<IDBTransaction> {
+async function transaction(names: StoreName | StoreName[], mode: IDBTransactionMode): Promise<IDBTransaction> {
   const db = await openDb()
   try {
     return db.transaction(names, mode)
@@ -147,6 +147,19 @@ export async function putMany<T>(name: StoreName, values: T[]): Promise<void> {
     for (const v of values) s.put(v)
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
+  })
+}
+
+export type DbWrite = { store: StoreName; value: unknown; key?: IDBValidKey }
+
+/** Writes to several stores in one go: either everything is saved, or nothing is. */
+export async function writeAll(writes: DbWrite[]): Promise<void> {
+  if (!writes.length) return
+  const tx = await transaction([...new Set(writes.map((w) => w.store))], 'readwrite')
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve()
+    tx.onerror = tx.onabort = () => reject(tx.error)
+    for (const w of writes) tx.objectStore(w.store).put(w.value, w.key)
   })
 }
 

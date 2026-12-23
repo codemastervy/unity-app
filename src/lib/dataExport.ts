@@ -40,16 +40,21 @@ export async function downloadExport(): Promise<void> {
 }
 
 /** Wipes all on-device data and keys. */
-export async function wipeLocalData(): Promise<void> {
+/** `keepAccounts` leaves the demo's pretend accounts, which stand in for the ones on a real server. */
+export async function wipeLocalData({ keepAccounts = false } = {}): Promise<void> {
   await deleteDataKey().catch(() => undefined)
   await wipeAll()
   try {
-    localStorage.clear()
-    sessionStorage.clear()
+    // Only Unity's own: other sites can share this address (they do on GitHub Pages).
+    for (const st of [localStorage, sessionStorage]) {
+      const keys = Array.from({ length: st.length }, (_, i) => st.key(i)!)
+      for (const k of keys) if (/^(unity|firebase)/.test(k) && !(keepAccounts && k === 'unity-demo-auth')) st.removeItem(k)
+    }
   } catch {
     /* ignore */
   }
   if ('caches' in globalThis) {
-    for (const k of await caches.keys()) await caches.delete(k)
+    const mine = new URL(import.meta.env.BASE_URL, location.href).href
+    for (const k of await caches.keys()) if (k.endsWith(mine)) await caches.delete(k)
   }
 }

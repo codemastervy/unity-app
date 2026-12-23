@@ -1,4 +1,4 @@
-import { ChevronRight, Droplets, Flame, Footprints, Heart, Moon, PenLine, Share2, Timer } from 'lucide-react'
+import { ChevronRight, Droplets, HandHeart, Wind, Flame, Footprints, Heart, Moon, PenLine, Share2, Timer } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Page } from '../components/Layout'
@@ -90,6 +90,12 @@ export function Welcome() {
       </section>
 
       <div className="mt-3 grid grid-cols-2 gap-3">
+        <Link to="/calm" className="flex min-h-16 items-center gap-3 rounded-[24px] bg-surface px-4 font-bold text-ink shadow-soft dark:border dark:border-line">
+          <Wind size={22} aria-hidden /> Take a minute
+        </Link>
+        <Link to="/plan" className="flex min-h-16 items-center gap-3 rounded-[24px] bg-surface px-4 font-bold text-ink shadow-soft dark:border dark:border-line">
+          <HandHeart size={22} aria-hidden /> My plan
+        </Link>
         <Link to="/journal/new" className="flex min-h-16 items-center gap-3 rounded-[24px] bg-sunrise px-4 font-bold text-[#2b1d14] shadow-soft">
           <PenLine size={22} aria-hidden /> Journal
         </Link>

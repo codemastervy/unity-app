@@ -46,17 +46,19 @@ More in [`docs/screenshots/`](docs/screenshots).
 ## Features
 
 - **Daily affirmation** on a calm fern hero, with favourites and share-as-image
-- **Journal**: one word, mood emoji, star rating, free text and an optional photo. All of it is **encrypted on the device** (AES-GCM)
-- **Mood tracker**: a calendar of mood circles, 7/30-day charts and gentle insight lines (no scores, no diagnoses)
+- **Journal**: one word, mood emoji, star rating, free text and an optional photo. Your words and photos are **encrypted on the device** (AES-GCM); the date, mood and rating aren't, so the calendar can load. Half-written entries are kept for two weeks, and there are ideas for when the page feels empty
+- **Mood tracker**: a calendar of mood circles, 7, 30 and 90-day charts, a whole-year view, search, a look back and gentle insight lines (no scores, no diagnoses)
 - **All / Request affirmations**: browse by category or pick a situation ("exam tomorrow", "can't sleep"), and suggest new ones for moderation
 - **Resources**: a searchable NZ helpline directory with one-tap Call / Text / Visit
-- **"Need help now?"**: one tap from every screen (111, 1737, Lifeline, Suicide Crisis Helpline, Youthline)
+- **"Need help now?"**: one tap from every screen. Lines that are open right now come first, by New Zealand time
+- **Take a minute**: a guided breath and the 5, 4, 3, 2, 1 grounding exercise
+- **My support plan**: what helps, and who to call. Encrypted, never uploaded, and your people show under the Help button
 - **Low-mood card**: gentle, non-blocking support after several low days in a row
-- **Health quick-log**: sleep, water, exercise, steps and energy
-- **Privacy & security**: PIN app lock, export my data (JSON), delete everything, no ads, no analytics, no tracking
+- **Health quick-log**: sleep, water, exercise, steps and energy, for today or an earlier day, with weekly averages
+- **Privacy & security**: PIN app lock, a backup file locked with a passphrase, export my data (JSON), delete everything, no ads, no analytics, no tracking
 - Optional **account + sync**, with end-to-end encrypted journal fields and a passphrase only you know
 - Dark mode, adjustable text size, works offline, installable
-- **Daily check-in reminders** *(coming later)*: shown in Settings but switched off. Web push notifications need Firebase's paid **Blaze** plan, so this switches on once Unity moves to Blaze.
+- **Daily check-in reminders** *(coming later)*: shown in Settings but switched off. Until then, Settings can add a daily reminder to your phone's calendar. Web push notifications need Firebase's paid **Blaze** plan, so this switches on once Unity moves to Blaze.
 
 ## Get it running (one command)
 
@@ -74,7 +76,7 @@ Other commands:
 npm run check        # lint + type-check + unit tests
 npm run build        # production build → dist/
 npm run preview      # serve the production build locally
-npm run test:rules   # Firestore security-rules tests on the emulator (needs Java 11+ and firebase-tools)
+npm run test:rules   # Firestore security-rules tests on the emulator (needs Java 25+)
 ```
 
 ## Demo mode
@@ -109,6 +111,7 @@ When it's time to go live, follow **[docs/SETUP.md](docs/SETUP.md)** step by ste
    ```
 7. Connect your custom domain in Firebase Hosting → *Add custom domain*, then add it to the API-key and App Check allow-lists.
 
+The helplines were last checked on 24 December 2026. The Lowdown and Small Steps couldn't be confirmed (marked `needsVerify`).
 Before launch, also re-verify every helpline in `src/data/resources.ts`, get the privacy policy reviewed, and read
 [docs/BREACH-RESPONSE.md](docs/BREACH-RESPONSE.md).
 

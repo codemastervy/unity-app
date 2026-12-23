@@ -2,7 +2,7 @@ import { Globe, MessageSquare, MoreHorizontal, Phone, Search } from 'lucide-reac
 import { useMemo, useState } from 'react'
 import { Page } from '../components/Layout'
 import { Sheet } from '../components/ui'
-import { SECTIONS, smsHref, telHref, type Resource } from '../data/resources'
+import { isOpen, SECTIONS, smsHref, telHref, type Resource } from '../data/resources'
 import { useApp } from '../state/AppContext'
 
 const SECTION_TINT: Record<string, string> = { counselling: '#FFD9B0', 'young-people': '#D9CCFF', specific: '#C9EBD6', apps: '#CFE6FF' }
@@ -25,11 +25,11 @@ export function Resources() {
   const [open, setOpen] = useState<Resource | null>(null)
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase()
-    return s ? resources.filter((r) => `${r.name} ${r.description} ${r.phone ?? ''} ${r.sms ?? ''}`.toLowerCase().includes(s)) : resources
+    return s ? resources.filter((r) => `${r.name} ${r.description} ${r.phone ?? ''} ${r.phoneLabel ?? ''} ${r.sms ?? ''}`.toLowerCase().includes(s)) : resources
   }, [q, resources])
 
   return (
-    <Page title="Resources" subtitle="All services are free and available 24/7 unless otherwise specified.">
+    <Page title="Resources" subtitle="All free. Open 24/7 unless it says otherwise.">
       <a href="tel:111" className="mb-4 flex min-h-16 items-center gap-4 rounded-[24px] bg-red-700 px-5 py-3 text-white shadow-soft">
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/20">
           <Phone size={20} aria-hidden />
@@ -71,7 +71,7 @@ export function Resources() {
                     <p className="text-sm text-ink-2">
                       {[r.phone && `Call ${r.phoneLabel ?? r.phone}`, r.sms && `Text ${r.sms}`].filter(Boolean).join(' · ') || r.description}
                     </p>
-                    {r.hours && <p className="text-xs text-ink-2">{r.hours}</p>}
+                    {r.hours && <p className="text-xs text-ink-2">{r.hours}{r.open && !isOpen(r) && <strong className="font-semibold text-ink"> · Closed right now</strong>}</p>}
                   </div>
                   <button onClick={() => setOpen(r)} aria-label={`Contact options for ${r.name}`} aria-haspopup="dialog" className="grid h-11 w-11 place-items-center rounded-full bg-surface-2 text-ink">
                     <MoreHorizontal aria-hidden />
@@ -87,7 +87,9 @@ export function Resources() {
       <Sheet open={!!open} onClose={() => setOpen(null)} title={open?.name ?? ''}>
         {open && (
           <>
-            <p className="mb-4 text-ink-2">{open.description}</p>
+            <p className="mb-4 text-ink-2">
+              {open.description} {open.hours && <strong className="font-semibold text-ink">{open.hours}.</strong>}
+            </p>
             <div className="grid gap-2">
               {open.phone && (
                 <a href={telHref(open.phone)} className="flex min-h-13 items-center gap-3 rounded-2xl bg-sunrise px-4 font-bold text-[#2b1d14]">

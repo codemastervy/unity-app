@@ -9,7 +9,7 @@ function P({ children }: { children: ReactNode }) {
   return <p className="mb-3 text-ink">{children}</p>
 }
 
-export const PRIVACY_UPDATED = '13 November 2026'
+export const PRIVACY_UPDATED = '24 December 2026'
 
 /** Plain-language privacy policy for teens and parents (NZ Privacy Act 2020). DRAFT — review before launch. */
 export function Privacy() {
@@ -26,10 +26,10 @@ export function Privacy() {
 
       <H>What we collect</H>
       <P>
-        <strong>Without an account:</strong> nothing leaves your device. Your journal, moods, star ratings, photos, health logs and favourites are stored only on your phone or computer, and your journal words and photos are encrypted.
+        <strong>Without an account:</strong> nothing leaves your device. Your journal, moods, star ratings, photos, health logs and favourites are stored only on your phone or computer, and your journal words, photos, support plan and anything half-written are encrypted.
       </P>
       <P>
-        <strong>With an optional account:</strong> your email address (to sign in), a nickname if you choose one, and a backup of your entries and health logs. Your one-word entries and journal text are encrypted on your device <em>before</em> upload using a passphrase only you know. Photos are never uploaded.
+        <strong>With an optional account:</strong> your email address (to sign in), a nickname if you choose one, and a backup of your entries and health logs. Your one-word entries and journal text are encrypted on your device <em>before</em> upload using a passphrase only you know. Photos and your support plan are never uploaded.
       </P>
       <P>We don’t collect your real name, location, contacts, school ID or anything from your camera or microphone.</P>
 

@@ -1,10 +1,13 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Page } from '../components/Layout'
 import { Button, Card, Field, inputClass, Notice, SectionTitle, Sheet, Toggle } from '../components/ui'
 import { deleteRemoteAccount, friendlyAuthError, reauthenticate, setSessionOnly, signOut } from '../lib/account'
 import { makePin, PIN_RE } from '../lib/applock'
+import { BACKUP_MIN, makeBackup, restoreBackup } from '../lib/backup'
 import { downloadExport, wipeLocalData } from '../lib/dataExport'
+import { pad, todayISO } from '../lib/dates'
+import { downloadFile, reminderIcs } from '../lib/reminder'
 import type { TextScale, Theme } from '../lib/settings'
 import { useApp } from '../state/AppContext'
 
@@ -12,6 +15,7 @@ export function SettingsPage() {
   const { settings, updateSettings, user } = useApp()
   const [pinOpen, setPinOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [backup, setBackup] = useState<'save' | 'restore' | null>(null)
   const [nick, setNick] = useState(settings.nickname)
 
   return (
@@ -48,6 +52,24 @@ export function SettingsPage() {
         <Notice>
           <strong>Coming later.</strong> Reminders for the web app need push notifications, which require Firebase’s paid <strong>Blaze</strong> plan. They’ll be switched on once Unity moves to Blaze.
         </Notice>
+        <div className="mt-4 border-t border-line pt-4">
+          <Field label="For now, use your phone’s calendar" htmlFor="rtime">
+            <input
+              id="rtime"
+              type="time"
+              value={`${pad(settings.reminder.hour)}:${pad(settings.reminder.minute)}`}
+              onChange={(e) => {
+                const [hour, minute] = e.target.value.split(':').map(Number)
+                if (Number.isInteger(hour) && Number.isInteger(minute)) void updateSettings({ reminder: { ...settings.reminder, hour, minute } })
+              }}
+              className={inputClass}
+            />
+          </Field>
+          <Button variant="secondary" className="w-full" onClick={() => downloadFile(reminderIcs(settings.reminder.hour, settings.reminder.minute), 'check-in.ics', 'text/calendar')}>
+            Add a daily reminder
+          </Button>
+          <p className="mt-2 text-sm text-ink-2">It just says “Check in”, so nobody can tell what it’s for.</p>
+        </div>
       </Card>
 
       <SectionTitle>Privacy & security</SectionTitle>
@@ -73,7 +95,7 @@ export function SettingsPage() {
         {user && (
           <Toggle
             label="Sign out when I close Unity"
-            description="Good for shared devices"
+            description="Your entries stay on this device. On a shared one, use “Sign out and clear” under Account."
             checked={settings.signOutOnClose}
             onChange={async (v) => {
               await setSessionOnly(v).catch(() => undefined)
@@ -88,8 +110,15 @@ export function SettingsPage() {
 
       <SectionTitle>Your data</SectionTitle>
       <Card>
+        <p className="mb-3 text-sm text-ink-2">Without an account, your journal lives only on this device. A backup file is the way to keep it safe or move it to a new phone.</p>
+        <Button variant="secondary" className="mb-3 w-full" onClick={() => setBackup('save')}>
+          Save a locked backup
+        </Button>
+        <Button variant="secondary" className="mb-3 w-full" onClick={() => setBackup('restore')}>
+          Restore from a backup
+        </Button>
         <Button variant="secondary" className="w-full" onClick={() => void downloadExport()}>
-          Export my data (JSON)
+          Export my data to read (JSON, not locked)
         </Button>
         <Button variant="danger" className="mt-3 w-full" onClick={() => setDeleteOpen(true)}>
           {user ? 'Delete my account and all data' : 'Delete all my data'}
@@ -97,6 +126,7 @@ export function SettingsPage() {
       </Card>
 
       <PinSheet open={pinOpen} onClose={() => setPinOpen(false)} />
+      <BackupSheet key={backup} mode={backup} onClose={() => setBackup(null)} />
       <DeleteSheet open={deleteOpen} onClose={() => setDeleteOpen(false)} />
     </Page>
   )
@@ -131,6 +161,65 @@ function PinSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
         {err && <Notice tone="error">{err}</Notice>}
         <Button type="submit" className="mt-3 w-full">
           Turn on app lock
+        </Button>
+      </form>
+    </Sheet>
+  )
+}
+
+function BackupSheet({ mode, onClose }: { mode: 'save' | 'restore' | null; onClose: () => void }) {
+  const { refreshData, requestSync } = useApp()
+  const [pass, setPass] = useState('')
+  const [again, setAgain] = useState('')
+  const [msg, setMsg] = useState<{ tone: 'error' | 'success'; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const file = useRef<HTMLInputElement>(null)
+  const saving = mode === 'save'
+  return (
+    <Sheet open={!!mode} onClose={onClose} title={saving ? 'Save a backup' : 'Restore a backup'}>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault()
+          setMsg(null)
+          if (saving && pass !== again) return setMsg({ tone: 'error', text: 'Those don’t match.' })
+          const picked = file.current?.files?.[0]
+          if (!saving && !picked) return setMsg({ tone: 'error', text: 'Choose your backup file first.' })
+          setBusy(true)
+          try {
+            if (saving) {
+              const { file: data, skipped } = await makeBackup(pass)
+              downloadFile(data, `unity-backup-${todayISO()}.json`, 'application/json')
+              setMsg({ tone: 'success', text: `Saved to your downloads.${skipped ? ` ${skipped} locked entries couldn’t be included.` : ''}` })
+            } else {
+              const { added, updated } = await restoreBackup(await picked!.text(), pass)
+              await refreshData()
+              requestSync()
+              setMsg({ tone: 'success', text: added || updated ? `Done: ${added} added, ${updated} updated.` : 'Everything in that backup is already here.' })
+            }
+          } catch (err) {
+            setMsg({ tone: 'error', text: err instanceof Error ? err.message : 'That didn’t work. Please try again.' })
+          }
+          setBusy(false)
+        }}
+      >
+        <p className="mb-4 text-ink-2">{saving ? 'Everything, photos and support plan included, locked with a passphrase you choose.' : 'Adds to what’s here. Nothing newer on this device is replaced.'}</p>
+        {!saving && (
+          <Field label="Backup file" htmlFor="bfile">
+            <input id="bfile" ref={file} type="file" accept=".json,application/json" className={inputClass} />
+          </Field>
+        )}
+        <Field label="Passphrase" hint={saving ? `At least ${BACKUP_MIN} characters` : undefined} htmlFor="bpass">
+          <input id="bpass" type="password" autoComplete={saving ? 'new-password' : 'off'} value={pass} onChange={(e) => setPass(e.target.value)} className={inputClass} />
+        </Field>
+        {saving && (
+          <Field label="Type it again" htmlFor="bpass2">
+            <input id="bpass2" type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} className={inputClass} />
+          </Field>
+        )}
+        {saving && <p className="mb-3 text-sm text-ink-2">Nobody can open the backup without it, including us.</p>}
+        {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+        <Button type="submit" className="mt-3 w-full" disabled={busy || pass.length < (saving ? BACKUP_MIN : 1)}>
+          {busy ? 'Working…' : saving ? 'Save backup' : 'Restore'}
         </Button>
       </form>
     </Sheet>

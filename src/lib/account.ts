@@ -4,9 +4,10 @@
  * that never leaves the device, so even we can't read journal entries.
  */
 import { makeKeyCheck, unwrapDataKey, verifyKeyCheck, wrapDataKey, type KeyWrap } from './crypto'
-import { kvDel, kvGet, kvSet } from './db'
+import { clear, getAll, kvDel, kvGet, kvSet, type StoredEntry } from './db'
 import { backend } from './backend'
-import { getDataKey, setDataKey } from './keystore'
+import { deleteDataKey, getDataKey } from './keystore'
+import { secretDel, SECRET_KEYS } from './secretKv'
 import { syncableSettings, type Settings } from './settings'
 import { rekeyLocalData, syncAll } from './sync'
 
@@ -15,6 +16,8 @@ export type AccountStatus =
   | 'unverified' // email not verified yet
   | 'needs-setup' // first sign-in: choose a sync passphrase
   | 'needs-unlock' // new device: enter sync passphrase
+  | 'other-account' // this device holds someone else's journal
+  | 'offline' // can't reach the account to find out
   | 'ready'
 
 export interface AccountUser {
@@ -33,6 +36,8 @@ interface UserDoc {
 }
 
 const UNLOCKED_UID = 'account.unlockedUid'
+/** Whose journal is on this device. Kept after signing out. */
+const OWNER_UID = 'account.ownerUid'
 
 export function friendlyAuthError(e: unknown): string {
   const code = (e as { code?: string })?.code ?? ''
@@ -82,14 +87,38 @@ const userPath = (uid: string) => `users/${uid}`
 export async function resolveStatus(user: AccountUser | null): Promise<AccountStatus> {
   if (!user) return 'signed-out'
   if (!user.emailVerified) return 'unverified'
-  if ((await kvGet<string>(UNLOCKED_UID)) === user.uid) return 'ready'
-  const data = (await backend.getDoc(userPath(user.uid))) as UserDoc | null
-  if (!data) return 'needs-setup'
-  if (await verifyKeyCheck(await getDataKey(), data.encKeyCheck)) {
-    await kvSet(UNLOCKED_UID, user.uid)
+  if ((await kvGet<string>(UNLOCKED_UID)) === user.uid) {
+    await kvSet(OWNER_UID, user.uid)
     return 'ready'
   }
-  return 'needs-unlock'
+  const data = (await backend.getDoc(userPath(user.uid))) as UserDoc | null
+  const owner = await kvGet<string>(OWNER_UID)
+  // Without this, a brother or sister signing in would get the other's journal in their account.
+  const someoneElses = owner ? owner !== user.uid : (await getAll<StoredEntry>('entries')).some((e) => e.synced)
+  if (!data) return someoneElses ? 'other-account' : 'needs-setup'
+  if (await verifyKeyCheck(await getDataKey(), data.encKeyCheck)) {
+    await claim(user.uid)
+    return 'ready'
+  }
+  return someoneElses ? 'other-account' : 'needs-unlock'
+}
+
+async function claim(uid: string) {
+  await kvSet(OWNER_UID, uid)
+  await kvSet(UNLOCKED_UID, uid)
+}
+
+/** Changes on this device that haven't reached the account yet. */
+export async function unsyncedCount(): Promise<number> {
+  return (await getAll<StoredEntry>('entries')).filter((e) => e.dirty).length
+}
+
+/** Takes the previous person's journal off this device so another account can use it. */
+export async function startFresh() {
+  for (const s of ['entries', 'images', 'health', 'favourites'] as const) await clear(s)
+  for (const k of SECRET_KEYS) await secretDel(k)
+  await deleteDataKey()
+  await kvDel(OWNER_UID)
 }
 
 export const PASSPHRASE_MIN = 8
@@ -97,6 +126,7 @@ export const PASSPHRASE_MIN = 8
 /** First sign-in: protect this device's journal key with a passphrase and create the user doc. */
 export async function setupPassphrase(uid: string, passphrase: string, settings: Settings) {
   if (passphrase.length < PASSPHRASE_MIN) throw new Error(`Use at least ${PASSPHRASE_MIN} characters.`)
+  if (await backend.getDoc(userPath(uid))) throw new Error('This account is already set up. Reload Unity and enter its passphrase.')
   const dek = await getDataKey()
   const docData: UserDoc = {
     nickname: settings.nickname.slice(0, 30),
@@ -106,7 +136,7 @@ export async function setupPassphrase(uid: string, passphrase: string, settings:
     keyWrap: await wrapDataKey(dek, passphrase),
   }
   await backend.setDoc(userPath(uid), { ...docData })
-  await kvSet(UNLOCKED_UID, uid)
+  await claim(uid)
 }
 
 /** New device: unlock the account key with the passphrase and re-encrypt local data with it. */
@@ -120,10 +150,8 @@ export async function unlockWithPassphrase(uid: string, passphrase: string) {
     throw new Error('That passphrase doesn’t match. Try again.')
   }
   if (!(await verifyKeyCheck(accountKey, data.encKeyCheck))) throw new Error('That passphrase doesn’t match. Try again.')
-  const localKey = await getDataKey()
-  await rekeyLocalData(localKey, accountKey)
-  await setDataKey(accountKey)
-  await kvSet(UNLOCKED_UID, uid)
+  await rekeyLocalData(await getDataKey(), accountKey)
+  await claim(uid)
 }
 
 /** Change the sync passphrase (re-wraps the same key). */
@@ -154,4 +182,5 @@ export async function deleteRemoteAccount(uid: string) {
   await backend.deleteDoc(userPath(uid))
   await backend.deleteCurrentUser()
   await kvDel(UNLOCKED_UID)
+  await kvDel(OWNER_UID)
 }

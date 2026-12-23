@@ -15,6 +15,7 @@ export async function checkPin(pin: string, hash: string, salt: string): Promise
 }
 
 // Brute-force protection: escalating wait after 5 wrong attempts.
+const MAX_WAIT = 30 * 60_000
 const ATTEMPTS_KEY = 'lock.attempts'
 interface Attempts {
   count: number
@@ -23,14 +24,15 @@ interface Attempts {
 
 export async function lockoutRemainingMs(): Promise<number> {
   const a = (await kvGet<Attempts>(ATTEMPTS_KEY)) ?? { count: 0, until: 0 }
-  return Math.max(0, a.until - Date.now())
+  // capped, so putting the clock back can't lock someone out for years
+  return Math.min(MAX_WAIT, Math.max(0, a.until - Date.now()))
 }
 
 export async function recordAttempt(ok: boolean): Promise<void> {
   if (ok) return kvSet<Attempts>(ATTEMPTS_KEY, { count: 0, until: 0 })
   const a = (await kvGet<Attempts>(ATTEMPTS_KEY)) ?? { count: 0, until: 0 }
   const count = a.count + 1
-  const wait = count >= 5 ? Math.min(30_000 * 2 ** (count - 5), 30 * 60_000) : 0
+  const wait = count >= 5 ? Math.min(30_000 * 2 ** (count - 5), MAX_WAIT) : 0
   await kvSet<Attempts>(ATTEMPTS_KEY, { count, until: Date.now() + wait })
 }
 

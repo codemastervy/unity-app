@@ -35,6 +35,7 @@ function cleanResource(id: string, d: Record<string, unknown>): Resource | null 
     sms: digits(d.sms),
     url: isHttps(d.url) ? (d.url as string) : undefined,
     hours: str(d.hours, 100),
+    open: Array.isArray(d.open) && d.open.length === 2 && d.open.every((h) => Number.isInteger(h) && h >= 0 && h <= 24) ? (d.open as [number, number]) : undefined,
     logo: isHttps(d.logo) ? (d.logo as string) : undefined,
     lastVerified: typeof d.lastVerified === 'string' && isValidISODate(d.lastVerified) ? d.lastVerified : '',
   }

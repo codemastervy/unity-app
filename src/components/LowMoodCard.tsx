@@ -1,4 +1,5 @@
 import { MessageSquare, Phone } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { todayISO } from '../lib/dates'
 import { hasLowMoodStreak } from '../lib/insights'
 import { useApp } from '../state/AppContext'
@@ -19,12 +20,18 @@ export function LowMoodCard() {
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         <a href="tel:1737" className="flex min-h-11 items-center gap-2 rounded-full bg-sunrise px-4 font-bold text-[#2b1d14]">
-          <Phone size={18} aria-hidden /> Call or text 1737
+          <Phone size={18} aria-hidden /> Call 1737
+        </a>
+        <a href="sms:1737" className="flex min-h-11 items-center gap-2 rounded-full border border-line bg-surface px-4 font-semibold text-ink">
+          <MessageSquare size={18} aria-hidden /> Text 1737
         </a>
         <a href="sms:234" className="flex min-h-11 items-center gap-2 rounded-full border border-line bg-surface px-4 font-semibold text-ink">
           <MessageSquare size={18} aria-hidden /> Text Youthline 234
         </a>
       </div>
+      <Link to="/plan" className="mt-3 mr-5 inline-flex min-h-11 items-center text-sm font-semibold text-accent">
+        My support plan
+      </Link>
       <button onClick={() => void updateSettings({ lowMoodDismissedOn: today })} className="mt-3 min-h-11 text-sm font-semibold text-accent">
         Not right now
       </button>

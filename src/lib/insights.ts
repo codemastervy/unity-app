@@ -101,3 +101,50 @@ export function insightLines(entries: EntryLite[], today: string = todayISO()): 
   lines.push(`${entries.length} ${entries.length === 1 ? 'entry' : 'entries'} so far. Every one counts.`)
   return lines
 }
+
+/** Averages over the days that were logged. Null when there's nothing to average. */
+export function healthAverages(rows: { date: string; sleepHrs: number | null; waterGlasses: number | null; exerciseMins: number | null }[], days: number, today: string = todayISO()) {
+  const from = addDays(today, -(days - 1))
+  const recent = rows.filter((r) => r.date >= from && r.date <= today)
+  const avg = (pick: (r: (typeof rows)[number]) => number | null) => {
+    const xs = recent.map(pick).filter((x): x is number => x != null)
+    return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null
+  }
+  return { sleepHrs: avg((r) => r.sleepHrs), waterGlasses: avg((r) => r.waterGlasses), exerciseMins: avg((r) => r.exerciseMins) }
+}
+
+const ENOUGH = 5
+/**
+ * Whether days after a good night's sleep have tended to feel better. Only speaks up with at least
+ * five days on each side and a clear gap, and never the other way round: nobody needs an app
+ * telling them their bad nights are the reason they feel low.
+ */
+export function sleepNote(entries: EntryLite[], health: { date: string; sleepHrs: number | null }[]): string | null {
+  const sleep = new Map(health.map((h) => [h.date, h.sleepHrs]))
+  const good: number[] = []
+  const short: number[] = []
+  const dates = [...new Set(entries.map((e) => e.date))]
+  for (const date of dates) {
+    const hrs = sleep.get(date)
+    if (hrs == null) continue
+    const scores = entries.filter((e) => e.date === date).map((e) => getMood(e.mood)?.score).filter((x): x is number => x != null)
+    if (scores.length) (hrs >= 8 ? good : short).push(scores.reduce((a, b) => a + b, 0) / scores.length)
+  }
+  if (good.length < ENOUGH || short.length < ENOUGH) return null
+  const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
+  return mean(good) - mean(short) >= 0.5 ? 'You’ve tended to feel a bit brighter on days you slept 8 hours or more.' : null
+}
+
+/** An entry from this day in an earlier month or year, for looking back. Skips the rough ones. */
+export function lookBack<T extends EntryLite>(entries: T[], today: string = todayISO()): { entry: T; when: string } | null {
+  const [y, m, d] = today.split('-').map(Number)
+  const find = (date: string) => latestByDate(entries.filter((e) => !isLowDay([e]))).get(date)
+  for (const n of [1, 2, 3]) {
+    const e = find(`${y - n}-${today.slice(5)}`)
+    if (e) return { entry: e, when: n === 1 ? 'A year ago today' : `${n} years ago today` }
+  }
+  const lm = new Date(y, m - 2, d)
+  if (lm.getDate() !== d) return null
+  const e = find(`${lm.getFullYear()}-${String(lm.getMonth() + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`)
+  return e ? { entry: e, when: 'A month ago today' } : null
+}
