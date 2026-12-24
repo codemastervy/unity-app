@@ -63,6 +63,14 @@ export function monthGrid(year: number, month: number): (string | null)[][] {
   return weeks
 }
 
+/** Every day of a year as twelve rows of 31, for the year view. `null` = no such day. */
+export function yearGrid(year: number): (string | null)[][] {
+  return Array.from({ length: 12 }, (_, m) => {
+    const n = new Date(year, m + 1, 0).getDate()
+    return Array.from({ length: 31 }, (_, d) => (d < n ? toISODate(new Date(year, m, d + 1)) : null))
+  })
+}
+
 /** Stable small hash of a string (FNV-1a). */
 export function hashString(s: string): number {
   let h = 0x811c9dc5

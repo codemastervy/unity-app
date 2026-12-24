@@ -1,9 +1,11 @@
 import { Minus, Plus } from 'lucide-react'
 import { useState } from 'react'
+import { LineChart } from '../components/LineChart'
 import { Page } from '../components/Layout'
-import { Button, Card, Notice, SectionTitle } from '../components/ui'
+import { Button, Card, Field, inputClass, Notice, SectionTitle } from '../components/ui'
 import type { StoredHealth } from '../lib/db'
-import { formatShort, todayISO } from '../lib/dates'
+import { formatShort, isValidISODate, lastNDays, todayISO } from '../lib/dates'
+import { healthAverages } from '../lib/insights'
 import { clampHealth, emptyHealth, HEALTH_LIMITS, saveHealth, type HealthField } from '../lib/health'
 import { useApp } from '../state/AppContext'
 
@@ -13,8 +15,16 @@ const BIG_STEP: Partial<Record<HealthField, number>> = { steps: 1000, exerciseMi
 export function Health() {
   const { health, refreshData, requestSync } = useApp()
   const today = todayISO()
+  const [date, setDate] = useState(today)
   const [draft, setDraft] = useState<StoredHealth>(() => health.find((h) => h.date === today) ?? emptyHealth(today))
   const [saved, setSaved] = useState(false)
+
+  const pick = (d: string) => {
+    if (!isValidISODate(d) || d > todayISO()) return
+    setDate(d)
+    setDraft(health.find((h) => h.date === d) ?? emptyHealth(d))
+    setSaved(false)
+  }
 
   const change = (f: HealthField, delta: number) => {
     const l = HEALTH_LIMITS[f]
@@ -24,17 +34,23 @@ export function Health() {
   }
 
   async function save() {
-    await saveHealth(today, Object.fromEntries(FIELDS.map((f) => [f, draft[f]])))
+    await saveHealth(date, Object.fromEntries(FIELDS.map((f) => [f, draft[f]])))
     await refreshData()
     requestSync()
     setSaved(true)
   }
 
-  const history = health.filter((h) => h.date !== today).slice(0, 14)
+  const history = health.filter((h) => h.date !== date).slice(0, 14)
+  const avg = healthAverages(health, 7, today)
+  const slept = new Map(health.map((h) => [h.date, h.sleepHrs]))
+  const nights = lastNDays(14, today).map((d) => ({ date: d, value: slept.get(d) ?? null }))
 
   return (
     <Page title="Health" subtitle="The basics that help you feel good. Private — never shared with your school or anyone else." back>
       <Card>
+        <Field label="Day" htmlFor="hday">
+          <input id="hday" type="date" value={date} max={today} onChange={(e) => pick(e.target.value)} className={inputClass} />
+        </Field>
         {FIELDS.map((f) => {
           const l = HEALTH_LIMITS[f]
           const step = BIG_STEP[f] ?? l.step
@@ -59,7 +75,7 @@ export function Health() {
           )
         })}
         <Button onClick={() => void save()} className="mt-3 w-full">
-          Save today
+          {date === today ? 'Save today' : `Save ${formatShort(date)}`}
         </Button>
         {saved && (
           <div className="mt-3">
@@ -67,6 +83,35 @@ export function Health() {
           </div>
         )}
       </Card>
+
+      {(avg.sleepHrs ?? avg.waterGlasses ?? avg.exerciseMins) !== null && (
+        <>
+          <SectionTitle>Last 7 days, on average</SectionTitle>
+          <dl className="grid grid-cols-3 gap-2">
+            {(
+              [
+                ['Sleep', avg.sleepHrs, 'hrs'],
+                ['Water', avg.waterGlasses, 'glasses'],
+                ['Exercise', avg.exerciseMins, 'mins'],
+              ] as const
+            ).map(([label, v, unit]) => (
+              <div key={label} className="rounded-3xl bg-surface p-4 shadow-soft dark:border dark:border-line">
+                <dt className="text-sm text-ink-2">{label}</dt>
+                <dd className="font-display text-xl font-bold text-ink">{v === null ? '–' : unit === 'mins' ? Math.round(v) : Math.round(v * 10) / 10}</dd>
+                <dd className="text-xs text-ink-2">{unit}</dd>
+              </div>
+            ))}
+          </dl>
+        </>
+      )}
+      {nights.filter((n) => n.value !== null).length > 1 && (
+        <>
+          <SectionTitle>Sleep, last two weeks</SectionTitle>
+          <Card>
+            <LineChart title="Hours of sleep" points={nights.map((n) => ({ ...n, value: n.value === null ? null : Math.min(12, n.value) }))} min={0} max={12} yLabels={[[12, '12h'], [8, '8h'], [0, '0h']]} />
+          </Card>
+        </>
+      )}
 
       {history.length > 0 && (
         <>
@@ -80,6 +125,7 @@ export function Health() {
                   <th scope="col">Water</th>
                   <th scope="col">Exercise</th>
                   <th scope="col">Steps</th>
+                  <th scope="col">Energy</th>
                 </tr>
               </thead>
               <tbody className="text-ink">
@@ -90,6 +136,7 @@ export function Health() {
                     <td>{h.waterGlasses ?? '–'}</td>
                     <td>{h.exerciseMins ?? '–'}</td>
                     <td>{h.steps?.toLocaleString('en-NZ') ?? '–'}</td>
+                    <td>{h.energy ?? '–'}</td>
                   </tr>
                 ))}
               </tbody>

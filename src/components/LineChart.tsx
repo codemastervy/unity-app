@@ -42,7 +42,7 @@ export function LineChart({ points, min, max, title, yLabels, color = 'var(--acc
           </g>
         ))}
         {points.map((p, i) =>
-          i % labelEvery === 0 || i === points.length - 1 ? (
+          (i % labelEvery === 0 && points.length - 1 - i >= labelEvery) || i === points.length - 1 ? (
             <text key={p.date} x={x(i)} y={H - 6} textAnchor={i === points.length - 1 ? 'end' : i === 0 ? 'start' : 'middle'} fontSize="10" fill="var(--ink-2)">
               {formatShort(p.date)}
             </text>
@@ -51,7 +51,7 @@ export function LineChart({ points, min, max, title, yLabels, color = 'var(--acc
         {segments.map((d, i) => (
           <path key={i} d={d} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
         ))}
-        {points.map((p, i) => (p.value != null ? <circle key={i} cx={x(i)} cy={y(p.value)} r="3.5" fill={color} /> : null))}
+        {points.map((p, i) => (p.value != null ? <circle key={i} cx={x(i)} cy={y(p.value)} r={points.length > 40 ? 2 : 3.5} fill={color} /> : null))}
       </svg>
     </figure>
   )

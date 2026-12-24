@@ -57,9 +57,9 @@ export function LockScreen({ onUnlock }: { onUnlock: () => void }) {
             className={`${inputClass} text-center text-2xl tracking-[0.5em]`}
             placeholder="PIN"
           />
-          {err && (
+          {(err || wait > 0) && (
             <div className="mt-3">
-              <Notice tone="error">{wait > 0 ? `Too many tries. Wait ${Math.ceil(wait / 1000)}s.` : err}</Notice>
+              <Notice tone="error">{wait > 0 ? `Too many tries. Wait ${wait > 90_000 ? `${Math.ceil(wait / 60_000)} minutes` : `${Math.ceil(wait / 1000)} seconds`}.` : err}</Notice>
             </div>
           )}
           <Button type="submit" disabled={pin.length < 4 || wait > 0} className="mt-4 w-full">

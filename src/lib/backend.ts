@@ -131,8 +131,10 @@ const firebaseBackend: Backend = {
   },
   async getDoc(path) {
     const { db } = await getFirebase()
-    const { doc, getDoc } = await import('firebase/firestore')
-    const snap = await getDoc(doc(db, path))
+    // Straight from the server: offline, the ordinary call can answer from an empty cache, which
+    // would look the same as "this was deleted".
+    const { doc, getDocFromServer } = await import('firebase/firestore')
+    const snap = await getDocFromServer(doc(db, path))
     return snap.exists() ? snap.data() : null
   },
   async setDoc(path, data) {
@@ -152,8 +154,8 @@ const firebaseBackend: Backend = {
   },
   async listDocs(collectionPath) {
     const { db } = await getFirebase()
-    const { collection, getDocs } = await import('firebase/firestore')
-    const snap = await getDocs(collection(db, collectionPath))
+    const { collection, getDocsFromServer } = await import('firebase/firestore')
+    const snap = await getDocsFromServer(collection(db, collectionPath))
     return snap.docs.map((d) => ({ id: d.id, data: d.data() }))
   },
   async commit(ops) {
@@ -179,7 +181,7 @@ const firebaseBackend: Backend = {
   async listSuggestions(uid) {
     const { db } = await getFirebase()
     const fs = await import('firebase/firestore')
-    const snap = await fs.getDocs(fs.query(fs.collection(db, 'suggestions'), fs.where('uid', '==', uid)))
+    const snap = await fs.getDocsFromServer(fs.query(fs.collection(db, 'suggestions'), fs.where('uid', '==', uid)))
     return snap.docs.map((d) => ({ id: d.id, data: d.data() }))
   },
 }
@@ -203,7 +205,7 @@ interface DemoAuthState {
 
 function readAuth(): DemoAuthState {
   try {
-    const raw = localStorage.getItem(AUTH_KEY) ?? sessionStorage.getItem(AUTH_KEY)
+    const raw = sessionStorage.getItem(AUTH_KEY) ?? localStorage.getItem(AUTH_KEY)
     if (raw) return JSON.parse(raw) as DemoAuthState
   } catch {
     /* storage unavailable */

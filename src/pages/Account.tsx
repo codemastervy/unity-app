@@ -1,7 +1,7 @@
 import { CheckCircle2, CloudOff, RefreshCw } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Page } from '../components/Layout'
-import { Button, Card, Field, inputClass, Notice, SectionTitle } from '../components/ui'
+import { Button, Card, Field, inputClass, Notice, SectionTitle, Sheet } from '../components/ui'
 import {
   changePassphrase,
   friendlyAuthError,
@@ -16,9 +16,12 @@ import {
   signInGoogle,
   signOut,
   signUpEmail,
+  startFresh,
+  unsyncedCount,
   unlockWithPassphrase,
 } from '../lib/account'
 import { isDemoBackend } from '../lib/backend'
+import { wipeLocalData } from '../lib/dataExport'
 import { useApp } from '../state/AppContext'
 
 const errMsg = (e: unknown) => (e instanceof Error && e.message && !('code' in e) ? e.message : friendlyAuthError(e))
@@ -35,6 +38,10 @@ export function AccountPage() {
         <SignIn />
       ) : accountStatus === 'unverified' ? (
         <Verify />
+      ) : accountStatus === 'other-account' ? (
+        <OtherAccount />
+      ) : accountStatus === 'offline' ? (
+        <Offline />
       ) : accountStatus === 'needs-setup' ? (
         <Passphrase mode="setup" />
       ) : accountStatus === 'needs-unlock' ? (
@@ -173,6 +180,50 @@ function Verify() {
   )
 }
 
+/** Someone else's journal is on this device. Never mix the two. */
+function OtherAccount() {
+  const { user, refreshAccount, refreshData, updateSettings } = useApp()
+  const [busy, setBusy] = useState(false)
+  return (
+    <Card className="mt-6">
+      <p className="font-semibold text-ink">This device has someone else’s journal on it</p>
+      <p className="mt-1 text-ink-2">
+        You’re signed in as {user?.email}, but the entries here belong to a different account. To keep them apart, they need to come off this device first. Anything they had synced is safe in their account. Anything they hadn’t, and their photos, will be gone.
+      </p>
+      <Button className="mt-4 w-full" onClick={() => void signOut().then(refreshAccount)}>
+        Sign out and leave it
+      </Button>
+      <Button
+        variant="danger"
+        className="mt-3 w-full"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true)
+          await startFresh()
+          await updateSettings({ nickname: '', lowMoodDismissedOn: null })
+          await refreshData()
+          await refreshAccount()
+        }}
+      >
+        Remove it and use my account
+      </Button>
+    </Card>
+  )
+}
+
+function Offline() {
+  const { user, refreshAccount } = useApp()
+  return (
+    <Card className="mt-6">
+      <p className="font-semibold text-ink">Can’t reach your account</p>
+      <p className="mt-1 text-ink-2">You’re signed in as {user?.email}. Your journal still works, and it will sync when you’re back online.</p>
+      <Button variant="secondary" className="mt-4 w-full" onClick={() => void refreshAccount()}>
+        Try again
+      </Button>
+    </Card>
+  )
+}
+
 function Passphrase({ mode }: { mode: 'setup' | 'unlock' }) {
   const { user, settings, refreshAccount, refreshData } = useApp()
   const [p1, setP1] = useState('')
@@ -234,6 +285,7 @@ function Ready() {
   const { user, settings, syncState, lastSyncAt, requestSync, refreshAccount } = useApp()
   const [changing, setChanging] = useState(false)
   const [np, setNp] = useState('')
+  const [waiting, setWaiting] = useState<number | null>(null)
   const [msg, setMsg] = useState('')
   return (
     <>
@@ -295,6 +347,31 @@ function Ready() {
         Sign out
       </Button>
       <p className="text-center text-sm text-ink-2">Signing out keeps your entries on this device.</p>
+      <Button variant="ghost" className="mt-2 w-full !text-red-700 dark:!text-red-400" onClick={() => void unsyncedCount().then(setWaiting)}>
+        Sign out and clear this device
+      </Button>
+      <Sheet open={waiting !== null} onClose={() => setWaiting(null)} title="Clear this device?">
+        <p className="text-ink">Good for a shared or borrowed device. Your synced entries stay in your account, and come back when you sign in with your journal passphrase.</p>
+        <p className="mt-2 text-ink">Photos, your support plan and your PIN are only on this device, so they’ll be gone.</p>
+        {!!waiting && (
+          <div className="mt-3">
+            <Notice tone="error">
+              {waiting} {waiting === 1 ? 'entry hasn’t' : 'entries haven’t'} synced yet and will be lost. Press “Sync now” first.
+            </Notice>
+          </div>
+        )}
+        <Button
+          variant="danger"
+          className="mt-4 w-full"
+          onClick={async () => {
+            await signOut().catch(() => undefined)
+            await wipeLocalData({ keepAccounts: true })
+            window.location.replace(import.meta.env.BASE_URL)
+          }}
+        >
+          Sign out and clear
+        </Button>
+      </Sheet>
     </>
   )
 }

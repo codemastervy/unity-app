@@ -1,19 +1,38 @@
-import { Flame, Plus } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Flame, Plus, Search } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { LineChart } from '../components/LineChart'
 import { Page } from '../components/Layout'
-import { Card, SectionTitle, Stars } from '../components/ui'
+import { Card, inputClass, SectionTitle, Stars } from '../components/ui'
+import { YearView } from '../components/YearView'
 import { formatLong } from '../lib/dates'
-import { currentStreak, insightLines, series } from '../lib/insights'
+import { searchEntries } from '../lib/entries'
+import { currentStreak, insightLines, lookBack, series, sleepNote } from '../lib/insights'
 import { getMood, MOODS } from '../lib/moods'
 import { useApp } from '../state/AppContext'
 
+const PAGE = 30
+
 export function MoodTracker() {
-  const { entries } = useApp()
-  const [range, setRange] = useState<7 | 30>(7)
+  const { entries, health } = useApp()
+  const [range, setRange] = useState<7 | 30 | 90>(7)
+  const [q, setQ] = useState('')
+  const [mood, setMood] = useState('')
+  const [hits, setHits] = useState<Set<string> | null>(null)
+  const [shown, setShown] = useState(PAGE)
+  useEffect(() => {
+    if (!q.trim()) return setHits(null)
+    let stale = false
+    const t = setTimeout(() => void searchEntries(q).then((h) => !stale && setHits(h)), 200)
+    return () => {
+      stale = true
+      clearTimeout(t)
+    }
+  }, [q, entries])
+  const list = entries.filter((e) => (!mood || e.mood === mood) && (!hits || hits.has(e.id)))
+  const back = useMemo(() => lookBack(entries), [entries])
   const s = useMemo(() => series(entries, range), [entries, range])
-  const insights = useMemo(() => insightLines(entries), [entries])
+  const insights = useMemo(() => [...insightLines(entries), ...[sleepNote(entries, health)].filter((l) => l !== null)], [entries, health])
   const streak = currentStreak(entries)
   const counts = useMemo(() => {
     const ids = new Set(s.map((p) => p.date))
@@ -49,8 +68,8 @@ export function MoodTracker() {
           <div className="mt-8 mb-3 flex items-center justify-between">
             <h2 className="text-xl font-bold text-ink">Your mood</h2>
             <div role="group" aria-label="Time range" className="flex rounded-full bg-surface-2 p-1">
-              {([7, 30] as const).map((r) => (
-                <button key={r} onClick={() => setRange(r)} aria-pressed={range === r} className={`min-h-9 rounded-full px-4 text-sm transition ${range === r ? 'bg-surface font-bold text-ink shadow-soft' : 'font-medium text-ink-2'}`}>
+              {([7, 30, 90] as const).map((r) => (
+                <button key={r} onClick={() => setRange(r)} aria-pressed={range === r} className={`min-h-11 rounded-full px-3.5 text-sm transition ${range === r ? 'bg-surface font-bold text-ink shadow-soft' : 'font-medium text-ink-2'}`}>
                   {r} days
                 </button>
               ))}
@@ -82,14 +101,52 @@ export function MoodTracker() {
         </>
       )}
 
+      {entries.length > 0 && (
+        <>
+          <SectionTitle>Your year</SectionTitle>
+          <Card>
+            <YearView entries={entries} />
+          </Card>
+        </>
+      )}
+
+      {back && (
+        <>
+          <SectionTitle>{back.when}</SectionTitle>
+          <Link to={`/entries/${back.entry.id}`} className="flex items-center gap-4 rounded-[24px] bg-cream-t p-4">
+            <span className="text-3xl" aria-hidden>
+              {getMood(back.entry.mood)?.emoji}
+            </span>
+            <span className="min-w-0 truncate font-display text-lg font-bold text-ink">{back.entry.oneWord}</span>
+          </Link>
+        </>
+      )}
+
       <div className="mt-8 mb-3 flex items-center justify-between">
         <h2 className="text-xl font-bold text-ink">Journal entries</h2>
         <Link to="/journal/new" className="flex min-h-11 items-center gap-1 rounded-full bg-sunrise px-4 font-bold text-[#2b1d14] shadow-soft">
           <Plus size={18} aria-hidden /> New
         </Link>
       </div>
+      {entries.length > 3 && (
+        <div className="mb-3 grid grid-cols-[1fr_auto] gap-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-2" size={20} aria-hidden />
+            <input type="search" aria-label="Search your journal" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} className={`${inputClass} pl-11`} />
+          </div>
+          <select aria-label="Show one mood" value={mood} onChange={(e) => setMood(e.target.value)} className={inputClass}>
+            <option value="">All moods</option>
+            {MOODS.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.emoji} {m.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {entries.length > 0 && list.length === 0 && <p className="py-4 text-center text-ink-2">Nothing matches that.</p>}
       <ul className="space-y-3">
-        {entries.map((e) => {
+        {list.slice(0, shown).map((e) => {
           const m = getMood(e.mood)
           return (
             <li key={e.id}>
@@ -109,6 +166,11 @@ export function MoodTracker() {
           )
         })}
       </ul>
+      {list.length > shown && (
+        <button onClick={() => setShown(shown + PAGE)} className="mt-4 min-h-12 w-full rounded-2xl border border-line bg-surface font-semibold text-ink">
+          Show more ({list.length - shown})
+        </button>
+      )}
     </Page>
   )
 }

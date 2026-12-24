@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { HelpSheet } from './components/HelpSheet'
 import { AccountPage } from './pages/Account'
 import { AllAffirmations } from './pages/AllAffirmations'
+import { Calm } from './pages/Calm'
 import { EntryDetail } from './pages/EntryDetail'
 import { Health } from './pages/Health'
 import { About, Privacy } from './pages/Info'
@@ -13,6 +14,7 @@ import { Onboarding } from './pages/Onboarding'
 import { RequestAffirmation } from './pages/RequestAffirmation'
 import { Resources } from './pages/Resources'
 import { SettingsPage } from './pages/Settings'
+import { SupportPlan } from './pages/SupportPlan'
 import { Welcome } from './pages/Welcome'
 import { AppProvider, useApp } from './state/AppContext'
 
@@ -31,11 +33,16 @@ function useAppLock() {
   useEffect(() => {
     if (!settings.lock.enabled) return setLocked(false)
     const onVis = () => {
+      // blank the page while it's away, so the app switcher doesn't show the journal
+      document.documentElement.classList.toggle('covered', document.visibilityState === 'hidden')
       if (document.visibilityState === 'hidden') hiddenAt.current = Date.now()
       else if (hiddenAt.current && Date.now() - hiddenAt.current >= settings.lock.timeoutMins * 60_000) setLocked(true)
     }
     document.addEventListener('visibilitychange', onVis)
-    return () => document.removeEventListener('visibilitychange', onVis)
+    return () => {
+      document.removeEventListener('visibilitychange', onVis)
+      document.documentElement.classList.remove('covered')
+    }
   }, [settings.lock.enabled, settings.lock.timeoutMins])
 
   return { locked: ready && settings.lock.enabled && locked, unlock: useCallback(() => setLocked(false), []) }
@@ -45,6 +52,9 @@ function Shell() {
   const { ready, settings } = useApp()
   const { locked, unlock } = useAppLock()
   const loc = useLocation()
+  // Once unlocked, the page stays (hidden) behind the lock, so locking can't lose what's being written.
+  const [opened, setOpened] = useState(false)
+  if (ready && !locked && !opened) setOpened(true)
 
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -52,7 +62,7 @@ function Shell() {
 
   if (!ready) return <div className="bg-app min-h-dvh" aria-busy="true" />
   let content
-  if (locked) content = <LockScreen onUnlock={unlock} />
+  if (locked && !opened) content = null
   else if (!settings.consentVersion && loc.pathname !== '/privacy') content = <Onboarding />
   else
     content = (
@@ -66,6 +76,8 @@ function Shell() {
         <Route path="/journal/new" element={<JournalForm />} />
         <Route path="/journal/:id/edit" element={<JournalForm />} />
         <Route path="/health" element={<Health />} />
+        <Route path="/calm" element={<Calm />} />
+        <Route path="/plan" element={<SupportPlan />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/account" element={<AccountPage />} />
         <Route path="/privacy" element={<Privacy />} />
@@ -75,8 +87,9 @@ function Shell() {
     )
   return (
     <>
-      {content}
-      <HelpSheet />
+      <div hidden={locked}>{content}</div>
+      {locked && <LockScreen onUnlock={unlock} />}
+      <HelpSheet locked={locked} />
     </>
   )
 }

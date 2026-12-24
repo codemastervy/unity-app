@@ -1,4 +1,4 @@
-import { ArrowLeft, BarChart3, Heart, HeartPulse, Home, Info, Menu, MessageCircle, Settings, Shield, Sparkles, User, X } from 'lucide-react'
+import { ArrowLeft, BarChart3, HandHeart, Heart, HeartPulse, Home, Info, Menu, MessageCircle, Settings, Shield, Sparkles, User, Wind, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { HelpButton } from './HelpSheet'
@@ -14,6 +14,8 @@ const TABS = [
 const MENU = [
   { to: '/entries', label: 'Mood tracker & journal', icon: BarChart3 },
   { to: '/health', label: 'Health', icon: HeartPulse },
+  { to: '/calm', label: 'Take a minute', icon: Wind },
+  { to: '/plan', label: 'My support plan', icon: HandHeart },
   { to: '/account', label: 'Account & sync', icon: User },
   { to: '/settings', label: 'Settings', icon: Settings },
   { to: '/privacy', label: 'Privacy', icon: Shield },
@@ -132,7 +134,7 @@ function Drawer({ onClose }: { onClose: () => void }) {
             <X size={20} aria-hidden />
           </button>
         </div>
-        <ul className="flex-1 space-y-1 px-3">
+        <ul className="flex-1 space-y-1 overflow-y-auto px-3">
           {MENU.map(({ to, label, icon: Icon }) => (
             <li key={to}>
               <Link to={to} className="flex min-h-13 items-center gap-3 rounded-2xl px-3 font-semibold text-ink hover:bg-surface">

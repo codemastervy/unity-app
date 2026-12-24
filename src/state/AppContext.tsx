@@ -3,11 +3,12 @@ import type { Affirmation } from '../data/affirmations'
 import { SEED_AFFIRMATIONS } from '../data/affirmations'
 import type { Resource } from '../data/resources'
 import { SEED_RESOURCES } from '../data/resources'
-import { currentAccountUser, resolveStatus, runSync, type AccountStatus, type AccountUser } from '../lib/account'
+import { currentAccountUser, resolveStatus, runSync, setSessionOnly, type AccountStatus, type AccountUser } from '../lib/account'
 import { cachedAffirmations, cachedResources, listFavouriteIds, refreshContent, setFavourite } from '../lib/content'
 import { listEntries, type Entry } from '../lib/entries'
 import { backend } from '../lib/backend'
 import { listHealth } from '../lib/health'
+import { EMPTY_PLAN, loadPlan, savePlan, type Plan } from '../lib/plan'
 import type { StoredHealth } from '../lib/db'
 import { applyAppearance, DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings } from '../lib/settings'
 
@@ -30,6 +31,8 @@ interface AppState {
   syncState: SyncState
   lastSyncAt: number | null
   requestSync: () => void
+  plan: Plan
+  updatePlan: (p: Plan) => Promise<Plan>
   helpOpen: boolean
   setHelpOpen: (open: boolean) => void
 }
@@ -54,13 +57,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [accountStatus, setAccountStatus] = useState<AccountStatus>('signed-out')
   const [syncState, setSyncState] = useState<SyncState>('idle')
   const [lastSyncAt, setLastSyncAt] = useState<number | null>(null)
+  const [plan, setPlan] = useState<Plan>(EMPTY_PLAN)
   const [helpOpen, setHelpOpen] = useState(false)
   const settingsRef = useRef(settings)
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const syncing = useRef(false)
+  const syncAgain = useRef(false)
 
   const refreshData = useCallback(async () => {
-    const [e, h, f] = await Promise.all([listEntries(), listHealth(), listFavouriteIds()])
+    const [e, h, f, p] = await Promise.all([listEntries(), listHealth(), listFavouriteIds(), loadPlan()])
+    setPlan(p)
     setEntries(e)
     setHealth(h)
     setFavourites(f)
@@ -75,13 +81,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return next
   }, [])
 
+  const updatePlan = useCallback(async (p: Plan) => {
+    await savePlan(p)
+    const next = await loadPlan()
+    setPlan(next)
+    return next
+  }, [])
+
   const doSync = useCallback(async () => {
-    if (!user || accountStatus !== 'ready' || syncing.current) return
+    if (!user || accountStatus !== 'ready') return
+    if (syncing.current) {
+      syncAgain.current = true // something changed while uploading
+      return
+    }
     if (!navigator.onLine) return setSyncState('offline')
     syncing.current = true
     setSyncState('syncing')
     try {
-      await runSync(user.uid)
+      do {
+        syncAgain.current = false
+        await runSync(user.uid)
+      } while (syncAgain.current)
       setLastSyncAt(Date.now())
       setSyncState('idle')
       await refreshData()
@@ -112,7 +132,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       setAccountStatus(await resolveStatus(u))
     } catch {
-      setAccountStatus(u ? 'needs-unlock' : 'signed-out')
+      setAccountStatus(u ? 'offline' : 'signed-out')
     }
   }, [])
 
@@ -130,6 +150,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setResources(r)
       await refreshData()
       setReady(true)
+      // Ask the browser not to clear the journal when the phone runs low on space.
+      if (s.consentVersion) void navigator.storage?.persist?.().catch(() => undefined)
       const live = await refreshContent()
       if (live && !cancelled) {
         setAffirmations(live.affirmations)
@@ -153,8 +175,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let unsub: (() => void) | undefined
     let cancelled = false
-    backend
-      .onAuthChange(() => void refreshAccount())
+    // The browser forgets "sign out when I close Unity" each time, so ask again before signing in.
+    loadSettings()
+      .then((s) => (s.signOutOnClose ? setSessionOnly(true) : undefined))
+      .catch(() => undefined)
+      .then(() => backend.onAuthChange(() => void refreshAccount()))
       .then((u) => {
         if (cancelled) u()
         else unsub = u
@@ -165,6 +190,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       unsub?.()
     }
   }, [refreshAccount])
+
+  // Back online: find out where the account is up to.
+  useEffect(() => {
+    if (accountStatus !== 'offline') return
+    const on = () => void refreshAccount()
+    window.addEventListener('online', on)
+    return () => window.removeEventListener('online', on)
+  }, [accountStatus, refreshAccount])
 
   // Sync when ready, when coming back online, and when the app regains focus.
   useEffect(() => {
@@ -197,10 +230,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       syncState,
       lastSyncAt,
       requestSync,
+      plan,
+      updatePlan,
       helpOpen,
       setHelpOpen,
     }),
-    [ready, settings, updateSettings, entries, health, refreshData, affirmations, resources, favourites, toggleFavourite, user, accountStatus, refreshAccount, syncState, lastSyncAt, requestSync, helpOpen],
+    [ready, settings, updateSettings, entries, health, refreshData, affirmations, resources, favourites, toggleFavourite, user, accountStatus, refreshAccount, syncState, lastSyncAt, requestSync, plan, updatePlan, helpOpen],
   )
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>

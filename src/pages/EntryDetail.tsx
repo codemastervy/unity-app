@@ -2,7 +2,7 @@ import { Pencil, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Page } from '../components/Layout'
-import { Button, Sheet, Stars } from '../components/ui'
+import { Button, Notice, Sheet, Stars } from '../components/ui'
 import { formatLong } from '../lib/dates'
 import { deleteEntry, getEntry, getEntryImageUrl, type Entry } from '../lib/entries'
 import { getMood } from '../lib/moods'
@@ -22,7 +22,7 @@ export function EntryDetail() {
       const e = await getEntry(id)
       setEntry(e)
       if (e?.hasImage) {
-        url = await getEntryImageUrl(e.id)
+        url = await getEntryImageUrl(e.id).catch(() => null)
         setImg(url)
       }
     })()
@@ -52,10 +52,11 @@ export function EntryDetail() {
           <Stars value={entry.stars} size={20} />
         </div>
       </section>
+      {entry.unreadable && <Notice tone="error">The words in this entry are locked with a different key, so they can’t be opened on this device. The date and mood are still right.</Notice>}
       {entry.journal && <p className="mt-4 rounded-[24px] bg-surface p-5 leading-relaxed whitespace-pre-wrap text-ink shadow-soft dark:border dark:border-line">{entry.journal}</p>}
       {img && <img src={img} alt="Image attached to this entry" className="mt-4 w-full rounded-[24px] shadow-soft" />}
       <div className="mt-6 grid grid-cols-2 gap-3">
-        <Link to={`/journal/${entry.id}/edit`} className="flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-surface font-semibold text-ink shadow-soft">
+        <Link to={`/journal/${entry.id}/edit`} hidden={entry.unreadable} className="flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-surface font-semibold text-ink shadow-soft">
           <Pencil size={18} aria-hidden /> Edit
         </Link>
         <Button variant="secondary" onClick={() => setConfirm(true)} className="flex items-center justify-center gap-2 !text-red-700 dark:!text-red-400">
