@@ -36,3 +36,11 @@ export async function recordAttempt(ok: boolean): Promise<void> {
   await kvSet<Attempts>(ATTEMPTS_KEY, { count, until: Date.now() + wait })
 }
 
+/** One try at the lock screen. The stored wait is read again each time, so reloading the page can't skip it. */
+export async function tryPin(pin: string, hash: string, salt: string): Promise<{ ok: boolean; wait: number }> {
+  const wait = await lockoutRemainingMs()
+  if (wait > 0) return { ok: false, wait }
+  const ok = await checkPin(pin, hash, salt)
+  await recordAttempt(ok)
+  return { ok, wait: ok ? 0 : await lockoutRemainingMs() }
+}
