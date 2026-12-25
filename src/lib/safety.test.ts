@@ -163,6 +163,15 @@ describe('backup file', () => {
     await restoreBackup(file, 'long passphrase')
     expect((await getEntry(id))?.oneWord).toBe('Edited')
   })
+  it('skips entries whose id could never sync', async () => {
+    const id = await saveEntry(base)
+    const row = (await get<StoredEntry>('entries', id))!
+    for (const bad of ['a/b', '..', 'x'.repeat(65)]) await put('entries', { ...row, id: bad })
+    const { file } = await makeBackup('long passphrase', 1000)
+    await newDevice()
+    expect(await restoreBackup(file, 'long passphrase')).toEqual({ added: 1, updated: 0 })
+    expect((await getAll<StoredEntry>('entries')).map((e) => e.id)).toEqual([id])
+  })
   it('refuses other files', async () => {
     for (const f of ['nope', '{}', '[]', 'null', '{"app":"Unity backup","version":1,"data":"x","key":{"salt":"","wrapped":"","iter":99999999}}']) await expect(restoreBackup(f, 'long passphrase')).rejects.toThrow(/isn’t a Unity backup/)
   })
