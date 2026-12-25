@@ -174,8 +174,9 @@ const firebaseBackend: Backend = {
     const { db } = await getFirebase()
     const fs = await import('firebase/firestore')
     const batch = fs.writeBatch(db)
-    batch.set(fs.doc(db, 'rateLimits', uid), { lastSuggestionAt: fs.serverTimestamp() })
-    batch.set(fs.doc(fs.collection(db, 'suggestions')), { text, category, uid, createdAt: fs.serverTimestamp(), status: 'pending' })
+    const ref = fs.doc(fs.collection(db, 'suggestions'))
+    batch.set(fs.doc(db, 'rateLimits', uid), { lastSuggestionAt: fs.serverTimestamp(), lastSuggestionId: ref.id })
+    batch.set(ref, { text, category, uid, createdAt: fs.serverTimestamp(), status: 'pending' })
     await batch.commit()
   },
   async listSuggestions(uid) {

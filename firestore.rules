@@ -122,11 +122,20 @@ service cloud.firestore {
 
     // ---------- suggestions moderation queue ----------
     match /rateLimits/{uid} {
-      allow read, delete: if isOwner(uid);
-      allow create: if isOwner(uid) && onlyKeys(['lastSuggestionAt']) && data().lastSuggestionAt == request.time;
-      allow update: if isOwner(uid) && onlyKeys(['lastSuggestionAt'])
-        && data().lastSuggestionAt == request.time
-        && request.time > resource.data.lastSuggestionAt + duration.value(60, 's');
+      // The stamp names the one suggestion it's for, and stays for the full minute:
+      // otherwise one stamp could cover a whole batch, or be deleted to start again.
+      function validStamp() {
+        return onlyKeys(['lastSuggestionAt', 'lastSuggestionId'])
+          && data().lastSuggestionAt == request.time
+          && str(data().lastSuggestionId, 64);
+      }
+      function minuteUp() {
+        return request.time > resource.data.lastSuggestionAt + duration.value(60, 's');
+      }
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) && validStamp();
+      allow update: if isOwner(uid) && validStamp() && minuteUp();
+      allow delete: if isOwner(uid) && minuteUp();
     }
 
     match /suggestions/{id} {
@@ -140,8 +149,9 @@ service cloud.firestore {
         && data().category in ['confidence', 'school', 'friendships', 'anxiety', 'sport', 'gratitude', 'kindness', 'tough-days', 'rest', 'whanau', 'new-starts']
         && data().createdAt == request.time
         && data().status == 'pending'
-        // must be written in the same batch as a fresh rate-limit stamp
-        && getAfter(/databases/$(database)/documents/rateLimits/$(request.auth.uid)).data.lastSuggestionAt == request.time;
+        // must be written in the same batch as a fresh rate-limit stamp for this suggestion
+        && getAfter(/databases/$(database)/documents/rateLimits/$(request.auth.uid)).data.lastSuggestionAt == request.time
+        && getAfter(/databases/$(database)/documents/rateLimits/$(request.auth.uid)).data.lastSuggestionId == id;
       allow update: if false;
     }
 
