@@ -11,6 +11,8 @@ import { getMood } from './moods'
 import { cleanPlan, hasPlan, loadPlan, savePlan, type Plan } from './plan'
 
 export const BACKUP_MIN = 8
+/** What the account accepts as an entry's id: anything else would stop the whole journal from syncing. */
+const ENTRY_ID = /^[\w-]{1,64}$/
 
 interface PlainEntry {
   id: string
@@ -82,7 +84,7 @@ export async function restoreBackup(text: string, passphrase: string): Promise<{
   let added = 0
   let updated = 0
   for (const e of Array.isArray(plain.entries) ? plain.entries : []) {
-    if (typeof e?.id !== 'string' || !isValidISODate(String(e.date)) || !getMood(e.mood) || typeof e.oneWord !== 'string' || typeof e.journal !== 'string' || !Number.isFinite(e.createdAt) || !Number.isFinite(e.updatedAt)) continue
+    if (typeof e?.id !== 'string' || !ENTRY_ID.test(e.id) || !isValidISODate(String(e.date)) || !getMood(e.mood) || typeof e.oneWord !== 'string' || typeof e.journal !== 'string' || !Number.isFinite(e.createdAt) || !Number.isFinite(e.updatedAt)) continue
     const cur = await get<StoredEntry>('entries', e.id)
     if (cur && !cur.deleted && cur.updatedAt >= e.updatedAt) continue
     if (cur && !cur.deleted) updated++

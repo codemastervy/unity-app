@@ -126,8 +126,9 @@ describe('public content', () => {
 describe('suggestions', () => {
   const submit = (db: ReturnType<typeof alice>, uid: string, over: Record<string, unknown> = {}) => {
     const b = writeBatch(db)
-    b.set(doc(db, `rateLimits/${uid}`), { lastSuggestionAt: serverTimestamp() })
-    b.set(doc(collection(db, 'suggestions')), { text: 'I can do hard things', category: 'confidence', uid, createdAt: serverTimestamp(), status: 'pending', ...over })
+    const ref = doc(collection(db, 'suggestions'))
+    b.set(doc(db, `rateLimits/${uid}`), { lastSuggestionAt: serverTimestamp(), lastSuggestionId: ref.id })
+    b.set(ref, { text: 'I can do hard things', category: 'confidence', uid, createdAt: serverTimestamp(), status: 'pending', ...over })
     return b.commit()
   }
 
@@ -137,6 +138,22 @@ describe('suggestions', () => {
   it('is rate limited to one per minute', async () => {
     await assertSucceeds(submit(alice(), 'alice'))
     await assertFails(submit(alice(), 'alice'))
+  })
+  it("can't reset the limit by deleting the stamp", async () => {
+    await assertSucceeds(submit(alice(), 'alice'))
+    await assertFails(deleteDoc(doc(alice(), 'rateLimits/alice')))
+    await assertFails(submit(alice(), 'alice'))
+  })
+  it('can delete the stamp once the minute is up', async () => {
+    await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'rateLimits/alice'), { lastSuggestionAt: new Date(Date.now() - 120_000), lastSuggestionId: 'old' }))
+    await assertSucceeds(deleteDoc(doc(alice(), 'rateLimits/alice')))
+  })
+  it("can't send several in one go on a single stamp", async () => {
+    const db = alice()
+    const b = writeBatch(db)
+    b.set(doc(db, 'rateLimits/alice'), { lastSuggestionAt: serverTimestamp(), lastSuggestionId: 's1' })
+    for (const id of ['s1', 's2']) b.set(doc(db, `suggestions/${id}`), { text: 'I can do hard things', category: 'confidence', uid: 'alice', createdAt: serverTimestamp(), status: 'pending' })
+    await assertFails(b.commit())
   })
   it('cannot submit without the rate-limit stamp', async () => {
     const db = alice()

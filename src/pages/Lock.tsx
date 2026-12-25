@@ -2,7 +2,7 @@ import { LogoMark } from '../components/Logo'
 import { useEffect, useState, type FormEvent } from 'react'
 import { HelpButton } from '../components/HelpSheet'
 import { Button, inputClass, Notice, Sheet } from '../components/ui'
-import { checkPin, lockoutRemainingMs, recordAttempt } from '../lib/applock'
+import { lockoutRemainingMs, tryPin } from '../lib/applock'
 import { wipeLocalData } from '../lib/dataExport'
 import { useApp } from '../state/AppContext'
 
@@ -25,12 +25,11 @@ export function LockScreen({ onUnlock }: { onUnlock: () => void }) {
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (wait > 0) return
-    const ok = await checkPin(pin, settings.lock.pinHash, settings.lock.pinSalt)
-    await recordAttempt(ok)
-    if (ok) return onUnlock()
+    const result = await tryPin(pin, settings.lock.pinHash, settings.lock.pinSalt)
+    if (result.ok) return onUnlock()
     setPin('')
     setErr('That PIN isn’t right.')
-    setWait(await lockoutRemainingMs())
+    setWait(result.wait)
   }
 
   return (
