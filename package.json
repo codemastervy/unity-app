@@ -20,7 +20,7 @@
     "deploy": "npm run check && npm run test:rules && npm run build && firebase deploy --only hosting,firestore:rules,firestore:indexes"
   },
   "dependencies": {
-    "@fontsource-variable/bricolage-grotesque": "^5.3.0",
+    "@fontsource-variable/bricolage-grotesque": "^6.0.2",
     "@fontsource-variable/plus-jakarta-sans": "^5.3.0",
     "firebase": "^13.3.0",
     "lucide-react": "^1.72.0",
